@@ -7,8 +7,20 @@ spec:
     istio: ingressgateway
   servers:
     - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      tls:
+        mode: SIMPLE
+        # Secret TLS créé dans istio-system (voir docs/deploiement.md).
+        credentialName: chronoseal-tls
+      hosts:
+        - "*"
+    - port:
         number: 80
         name: http
         protocol: HTTP
+      tls:
+        httpsRedirect: true
       hosts:
         - "*"

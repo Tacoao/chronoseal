@@ -1,0 +1,8 @@
+# Tout le trafic entre pods du namespace passe en mTLS, le clair est refusé.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+spec:
+  mtls:
+    mode: STRICT

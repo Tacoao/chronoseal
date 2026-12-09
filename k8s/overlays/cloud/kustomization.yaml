@@ -1,0 +1,14 @@
+# Images publiées par la CI sur GHCR, déployées par digest : ce qui tourne est
+# exactement ce qui a été signé, attesté et scanné. Après une nouvelle
+# publication sur main, mettre à jour les digests (voir docs/deploiement.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/tacoao/chronoseal/capsule-service
+    digest: sha256:4b93fdc5171047ab44a7fa89bdf99ed36d29784687538518facbdd66efb7026a
+  - name: ghcr.io/tacoao/chronoseal/seal-service
+    digest: sha256:123052fc566bb6291e84511d450b55cad5e2ef94fd359fd5314a58419d5b514f

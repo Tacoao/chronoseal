@@ -16,8 +16,14 @@ resources:
   - seal-service/serviceaccount.yaml
   - seal-service/deployment.yaml
   - seal-service/service.yaml
+  - postgres/serviceaccount.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
   - gateway/gateway.yaml
   - gateway/virtualservice.yaml
+  - security/peer-authentication.yaml
+  - security/authorization-policies.yaml
+  - security/rbac.yaml
 
 images:
   - name: capsule-service

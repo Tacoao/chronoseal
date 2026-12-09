@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chronoseal</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <h1>Chronoseal</h1>
+    <p>Un message déposé ici ne peut être lu qu'à la date choisie. Avant, personne ne peut l'ouvrir, pas même nous.</p>
+  </header>
+
+  <main class="layout">
+    <section class="deposit" aria-labelledby="deposit-title">
+      <h2 id="deposit-title">Sceller un message</h2>
+      <form id="deposit-form" novalidate>
+        <label for="title">Titre</label>
+        <input id="title" name="title" maxlength="120" required autocomplete="off">
+
+        <label for="author">Signé par <span class="optional">(facultatif)</span></label>
+        <input id="author" name="author" maxlength="60" autocomplete="off">
+
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="6" maxlength="10000" required></textarea>
+
+        <label for="unlock-at">Ouvrable à partir du</label>
+        <input id="unlock-at" name="unlockAt" type="datetime-local" required>
+
+        <button type="submit">Sceller</button>
+        <p id="deposit-status" class="status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="vault" aria-labelledby="vault-title">
+      <h2 id="vault-title">Capsules déposées</h2>
+      <p id="vault-empty" class="empty" hidden>Aucune capsule pour l'instant. Scellez la première avec le formulaire.</p>
+      <ol id="capsules" class="capsules"></ol>
+    </section>
+  </main>
+
+  <template id="capsule-template">
+    <li class="capsule">
+      <div class="seal" aria-hidden="true"></div>
+      <div class="capsule-body">
+        <h3 class="capsule-title"></h3>
+        <p class="capsule-meta"></p>
+        <p class="capsule-countdown"></p>
+        <button type="button" class="open-button">Ouvrir</button>
+        <div class="capsule-content" hidden>
+          <blockquote class="capsule-message"></blockquote>
+          <p class="capsule-proof"></p>
+        </div>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

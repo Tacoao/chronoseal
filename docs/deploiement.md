@@ -3,15 +3,22 @@
 Il faut Docker, Minikube, kubectl (Kustomize est inclus), `istioctl` et
 `openssl`. On a tout rejoué depuis un clone propre le 27 novembre 2026, sur un
 Mac Apple Silicon avec Minikube 1.39, Kubernetes 1.37 et Istio 1.32.
+PostgreSQL, la sécurité du cluster et le front ont été ajoutés ensuite : ces
+parties restent à rejouer sur Minikube.
 
 ```bash
 minikube start --cpus=2 --memory=3500 --driver=docker
 ```
 
 Par défaut, Docker Desktop donne à peine 4 Go à ses conteneurs, et Minikube
-refuse de démarrer si on lui en demande davantage. 3,5 Go suffisent pour Istio
-et nos trois pods. Si vous avez donné plus de mémoire à Docker Desktop, vous
-pouvez augmenter `--memory`.
+refuse de démarrer si on lui en demande davantage. 3,5 Go suffisaient pour Istio
+et nos trois pods. Avec PostgreSQL et deux répliques de capsule-service, c'est
+plus juste : si un pod reste en `Pending`, donnez plus de mémoire à Docker
+Desktop et à Minikube, ou gardez une seule réplique de capsule-service :
+
+```bash
+kubectl -n chronoseal scale deployment/capsule-service --replicas=1
+```
 
 ## Installer Istio
 
@@ -40,64 +47,222 @@ minikube image load chronoseal/capsule-service:dev
 minikube image load chronoseal/seal-service:dev
 ```
 
-## Créer la clé maîtresse
+## Créer les secrets
 
-Sans clé, seal-service ne démarre pas. On la met dans un Secret créé à la main,
-jamais dans le dépôt. Le namespace est créé à partir du dépôt, pour qu'il ait
-tout de suite le label d'Istio.
+Trois secrets sont créés à la main et ne sont jamais dans le dépôt. Le
+namespace est créé à partir du dépôt, pour qu'il ait tout de suite le label
+d'Istio.
 
 ```bash
 kubectl apply -f k8s/base/namespace.yaml
+```
+
+La clé maîtresse de seal-service. Sans elle, seal-service ne démarre pas. Si
+elle est perdue, toutes les capsules deviennent illisibles : en dehors d'un
+test, il faut la sauvegarder.
+
+```bash
 kubectl -n chronoseal create secret generic seal-master-key \
   --from-literal=key-id=k1 \
   --from-literal=master-key="$(openssl rand -base64 32)"
 ```
 
-Si ce Secret est perdu, toutes les capsules deviennent illisibles. En dehors
-d'un test, il faut le sauvegarder.
+Le compte PostgreSQL, lu par la base et par capsule-service :
+
+```bash
+kubectl -n chronoseal create secret generic postgres-credentials \
+  --from-literal=username=chronoseal \
+  --from-literal=password="$(openssl rand -base64 24)"
+```
+
+Le certificat HTTPS de la gateway. Il doit être dans `istio-system`, le
+namespace de l'ingress gateway. En local, un certificat auto-signé suffit :
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout chronoseal.key -out chronoseal.crt \
+  -subj "/CN=chronoseal.local" -addext "subjectAltName=DNS:chronoseal.local,DNS:localhost"
+kubectl -n istio-system create secret tls chronoseal-tls --key chronoseal.key --cert chronoseal.crt
+rm chronoseal.key
+```
 
 ## Déployer
 
 ```bash
 kubectl apply -k k8s/overlays/minikube
-kubectl -n chronoseal get deployments,pods,services
+kubectl -n chronoseal get statefulsets,deployments,pods,services,pvc
 ```
 
 | Ressource | Répliques | Exposition |
 |---|---:|---|
-| `capsule-service` | 1 (base encore en mémoire) | gateway, `/api/capsules` |
-| `seal-service` | 2 (sans état) | interne, gRPC 50051 |
+| `capsule-service` | 2 (sans état, les capsules sont dans PostgreSQL) | gateway, `/api/capsules` et le front |
+| `seal-service` | 2 (sans état) | interne, gRPC 50051, appelé seulement par capsule-service |
+| `postgres` | 1 (StatefulSet, volume de 1 Gi) | interne, 5432, joignable seulement par capsule-service |
 
-La base `k8s/base` pointe vers les images publiées par la CI sur GHCR. Elle
-s'applique avec `kubectl apply -k k8s/base`, mais ces images sont construites
-pour `linux/amd64` seulement. Sur un Mac Apple Silicon, les pods restent en
-`ImagePullBackOff` avec `no match for platform in manifest`. Sur nos machines,
-il faut donc passer par l'overlay `minikube`.
+La base `k8s/base` pointe vers les tags `latest` de GHCR. Pour déployer les
+images de la CI, on passe par l'overlay `cloud`, qui les fixe par digest (voir
+plus bas).
+
+## La base de données
+
+Le schéma est créé par Flyway au démarrage de capsule-service, à partir de
+`apps/capsule-service/src/main/resources/db/migration/`. Hibernate ne fait que
+vérifier que les entités correspondent au schéma. Quand les deux répliques
+démarrent en même temps, Flyway prend un verrou dans PostgreSQL et la migration
+n'est jouée qu'une fois.
+
+```bash
+kubectl -n chronoseal exec postgres-0 -c postgres -- \
+  sh -c 'psql -U "$POSTGRES_USER" -d chronoseal -c "select version, description, success from flyway_schema_history"'
+```
+
+Pour vérifier que les capsules survivent à la perte du pod de la base :
+
+```bash
+kubectl -n chronoseal delete pod postgres-0
+kubectl -n chronoseal wait --for=condition=Ready pod/postgres-0 --timeout=120s
+```
+
+Le StatefulSet recrée `postgres-0` sur le même volume (`data-postgres-0`), et
+`GET /api/capsules` renvoie toujours les mêmes capsules.
 
 ## Passer par la gateway
 
-La Gateway Istio écoute sur le port 80 de l'ingress gateway, et le
-VirtualService ne route que `/api/capsules`. Actuator et seal-service ne sont
-pas joignables depuis l'extérieur.
+La Gateway Istio écoute en HTTPS sur le port 443 de l'ingress gateway, et le
+port 80 ne fait que rediriger vers HTTPS. Le VirtualService ne route que
+`/api/capsules` et le front (`/` et `/assets/`). Actuator et seal-service ne
+sont pas joignables depuis l'extérieur.
 
 ```bash
-kubectl -n istio-system port-forward deployment/istio-ingressgateway 31380:8080
+kubectl -n istio-system port-forward deployment/istio-ingressgateway 31443:8443 31380:8080
 ```
 
-Dans un autre terminal :
+Dans un autre terminal (`-k` parce que le certificat est auto-signé) :
 
 ```bash
-curl -s -X POST http://localhost:31380/api/capsules \
+curl -sk -X POST https://localhost:31443/api/capsules \
   -H 'Content-Type: application/json' \
   -d '{"title": "Test", "message": "Bonjour le futur", "unlockAt": "2030-01-01T00:00:00Z"}'
-curl -s http://localhost:31380/api/capsules
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:31380/actuator/health   # 404
+curl -sk https://localhost:31443/api/capsules
+curl -sk -o /dev/null -w '%{http_code}\n' https://localhost:31443/actuator/health   # 404
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:31380/api/capsules   # 301 vers https
 ```
 
-Pendant notre test, le dépôt a répondu 201 avec l'empreinte, la liste 200 et
-Actuator 404. Une capsule datée de quinze secondes plus tard a répondu 423 sur
-`/content`, puis 200 avec le message et le sel une fois l'heure passée, et
-`SHA-256(sel || message)` redonnait bien l'empreinte du dépôt.
+Le front est sur <https://localhost:31443/>. Le navigateur prévient que le
+certificat n'est pas reconnu, c'est normal avec un certificat auto-signé.
+
+## Vérifier la sécurité du cluster
+
+### mTLS strict
+
+La `PeerAuthentication` du namespace refuse tout échange en clair. Un pod sans
+proxy Envoy, dans un autre namespace, ne peut donc plus parler à nos services :
+
+```bash
+kubectl create namespace mtls-test
+kubectl -n mtls-test run probe --rm -it --restart=Never --image=curlimages/curl -- \
+  curl -s -m 5 http://capsule-service.chronoseal:8080/api/capsules
+kubectl delete namespace mtls-test
+```
+
+La connexion doit être coupée (`curl: (56) Recv failure: Connection reset by
+peer`) au lieu de renvoyer la liste.
+
+### Qui peut appeler qui
+
+L'`AuthorizationPolicy` `deny-all` refuse tout par défaut dans le namespace.
+Trois règles ouvrent ensuite un seul chemin chacune, en reconnaissant l'appelant
+par l'identité mTLS de son ServiceAccount :
+
+| Appelant | Cible | Autorisé |
+|---|---|---|
+| ingress gateway | capsule-service, `GET` et `POST`, hors `/actuator` | oui |
+| capsule-service | seal-service, méthodes `chronoseal.seal.v1.SealService` | oui |
+| capsule-service | postgres, port 5432 | oui |
+| tout autre pod, même dans le namespace | n'importe quel service | non, `403` |
+
+Pour le voir, on lance un pod qui reçoit un proxy Envoy dans le namespace, sous
+le ServiceAccount `default`, et on essaie d'appeler seal-service et
+capsule-service directement :
+
+```bash
+kubectl -n chronoseal run intrus --image=curlimages/curl --command -- sleep 3600
+kubectl -n chronoseal wait --for=condition=Ready pod/intrus --timeout=60s
+kubectl -n chronoseal exec intrus -c intrus -- curl -s -w ' %{http_code}\n' --http2-prior-knowledge \
+  -X POST http://seal-service:50051/chronoseal.seal.v1.SealService/Unseal
+kubectl -n chronoseal exec intrus -c intrus -- curl -s -w ' %{http_code}\n' http://capsule-service:8080/api/capsules
+kubectl -n chronoseal delete pod intrus
+```
+
+Les deux appels doivent répondre `RBAC: access denied 403`. Sans les règles,
+le même pod obtiendrait une réponse des services.
+
+### RBAC
+
+Les ServiceAccount des trois services n'ont aucun rôle et pas de jeton monté.
+Pour les personnes et la CI, `k8s/base/security/rbac.yaml` définit deux rôles
+qui n'ont jamais accès aux Secret :
+
+```bash
+kubectl auth can-i list pods -n chronoseal --as=system:serviceaccount:chronoseal:chronoseal-deployer             # yes
+kubectl auth can-i patch deployments -n chronoseal --as=system:serviceaccount:chronoseal:chronoseal-deployer     # yes
+kubectl auth can-i get secrets -n chronoseal --as=system:serviceaccount:chronoseal:chronoseal-deployer           # no
+kubectl auth can-i create authorizationpolicies.security.istio.io -n chronoseal --as=system:serviceaccount:chronoseal:chronoseal-deployer   # no
+kubectl auth can-i get pods -n chronoseal --as=ahmed --as-group=chronoseal-viewers                               # yes
+kubectl auth can-i get secrets -n chronoseal --as=ahmed --as-group=chronoseal-viewers                            # no
+kubectl auth can-i get pods -n chronoseal --as=system:serviceaccount:chronoseal:seal-service                     # no
+```
+
+## Déployer les images signées de la CI
+
+L'overlay `cloud` déploie les images de GHCR par digest. Ce qui tourne est
+exactement ce que la CI a testé, signé et scanné, et un tag déplacé après coup
+ne change rien. Après chaque publication sur `main`, on remet les digests à
+jour :
+
+```bash
+python3 scripts/pin_images.py
+git diff k8s/overlays/cloud
+kubectl apply -k k8s/overlays/cloud
+```
+
+Depuis cette version, la CI publie les images pour `linux/amd64` et
+`linux/arm64`, elles tournent donc aussi sur Minikube sur nos Mac.
+
+Pour refuser en plus toute image qui n'a pas été signée par notre CI, on
+installe Kyverno puis notre politique :
+
+```bash
+kubectl create -f https://github.com/kyverno/kyverno/releases/latest/download/install.yaml
+kubectl -n kyverno wait --for=condition=Available deployment --all --timeout=180s
+kubectl apply -f k8s/policies/verify-images.yaml
+```
+
+La politique vérifie avec Cosign, au moment de créer le pod, que l'image vient
+de `ghcr.io/tacoao/chronoseal/` et qu'elle porte une signature émise par un
+workflow de `Tacoao/chronoseal` sur `main`. Sinon le pod est refusé. Elle ne
+concerne pas les images locales `chronoseal/*:dev` de l'overlay `minikube`.
+
+## Déployer dans un cloud
+
+Rien dans les manifestes n'est propre à Minikube, à part l'overlay qui utilise
+des images locales. Sur un cluster managé (AKS, GKE, EKS...), les étapes sont
+les mêmes, avec l'overlay `cloud` :
+
+1. créer le cluster et récupérer son contexte `kubectl` ;
+2. `istioctl install --set profile=default -y` ;
+3. créer les trois secrets comme plus haut, avec un vrai certificat pour le
+   domaine choisi (cert-manager et Let's Encrypt par exemple) ;
+4. `python3 scripts/pin_images.py` puis `kubectl apply -k k8s/overlays/cloud` ;
+5. relever l'adresse publique de la gateway et la faire pointer par le DNS :
+
+```bash
+kubectl -n istio-system get service istio-ingressgateway
+```
+
+La classe de stockage par défaut du fournisseur sert pour le volume de
+PostgreSQL. Pour une vraie production, on prendrait plutôt une base managée et
+on retirerait le StatefulSet.
 
 ## Voir la répartition des appels gRPC
 
@@ -113,6 +278,9 @@ kubectl -n chronoseal logs -l app=seal-service -c seal-service --prefix | grep s
 Sur huit capsules déposées, chaque réplique en a scellé quatre.
 
 ## Tester un service sans la gateway
+
+`kubectl port-forward` entre directement dans le pod, sans passer par Envoy ni
+par les règles d'autorisation :
 
 ```bash
 kubectl -n chronoseal port-forward service/capsule-service 8080:8080
@@ -144,5 +312,11 @@ la copie.
 
 ```bash
 kubectl delete -k k8s/overlays/minikube
+kubectl -n chronoseal delete pvc data-postgres-0
+kubectl -n istio-system delete secret chronoseal-tls
 minikube stop
 ```
+
+Le volume de PostgreSQL n'est pas supprimé avec le StatefulSet, d'où la
+deuxième commande. Sans elle, les capsules sont toujours là au prochain
+déploiement.

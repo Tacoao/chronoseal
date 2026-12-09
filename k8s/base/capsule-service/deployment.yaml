@@ -6,8 +6,8 @@ metadata:
     app: capsule-service
     version: v1
 spec:
-  # Une seule réplique tant que la base est en mémoire.
-  replicas: 1
+  # Sans état depuis PostgreSQL, donc plusieurs répliques derrière le Service.
+  replicas: 2
   selector:
     matchLabels:
       app: capsule-service
@@ -16,6 +16,9 @@ spec:
       labels:
         app: capsule-service
         version: v1
+      annotations:
+        # Flyway a besoin de la base au démarrage : on attend qu'Envoy soit prêt.
+        proxy.istio.io/config: '{ "holdApplicationUntilProxyStarts": true }'
     spec:
       serviceAccountName: capsule-service
       automountServiceAccountToken: false
@@ -36,6 +39,18 @@ spec:
               value: seal-service
             - name: CHRONOSEAL_SEAL_PORT
               value: "50051"
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/chronoseal
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: password
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

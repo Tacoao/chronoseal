@@ -1,0 +1,32 @@
+# Politique Kyverno, à appliquer une fois Kyverno installé dans le cluster
+# (voir docs/deploiement.md). Elle refuse tout pod du namespace chronoseal dont
+# l'image GHCR n'a pas été signée par notre CI, depuis main, avec Cosign sans clé.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: chronoseal-signed-images
+spec:
+  validationFailureAction: Enforce
+  webhookTimeoutSeconds: 30
+  background: false
+  rules:
+    - name: verify-ghcr-signature
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["chronoseal"]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/tacoao/chronoseal/*"
+          # Remplace un tag par son digest et refuse une image sans digest vérifiable.
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    subject: "https://github.com/Tacoao/chronoseal/.github/workflows/*@refs/heads/main"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: https://rekor.sigstore.dev
