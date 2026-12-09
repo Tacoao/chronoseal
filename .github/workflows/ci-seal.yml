@@ -7,6 +7,7 @@ on:
       - 'apps/seal-service/**'
       - 'proto/**'
       - 'scripts/**'
+      - 'tests/**'
       - 'ruff.toml'
       - '.github/workflows/ci-seal.yml'
   # Pas de filtre paths sur les PR, sinon un contrôle requis peut ne jamais arriver.
