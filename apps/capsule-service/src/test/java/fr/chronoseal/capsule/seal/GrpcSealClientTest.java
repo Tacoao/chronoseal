@@ -32,6 +32,7 @@ class GrpcSealClientTest {
 
     private static final UUID ID = UUID.fromString("7f6c1d1e-5b0a-4c55-9a43-0c7c2f0e9a11");
     private static final Instant UNLOCK_AT = Instant.parse("2026-11-25T11:00:00Z");
+    private static final Duration DEADLINE = Duration.ofSeconds(2);
 
     private final FakeSealService fake = new FakeSealService();
     private Server server;
@@ -43,7 +44,7 @@ class GrpcSealClientTest {
         String name = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(name).directExecutor().addService(fake).build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
-        client = new GrpcSealClient(channel, new SealProperties("unused", 0, Duration.ofSeconds(2)));
+        client = clientWithDeadline(DEADLINE);
     }
 
     @AfterEach
@@ -116,6 +117,20 @@ class GrpcSealClientTest {
                 .hasMessageContaining(ID.toString());
     }
 
+    @Test
+    void reportsSlowSealServiceAsUnavailable() {
+        fake.silent = true;
+        GrpcSealClient impatientClient = clientWithDeadline(Duration.ofMillis(200));
+
+        assertThatThrownBy(() -> impatientClient.seal(ID, "m", UNLOCK_AT))
+                .isInstanceOf(SealServiceUnavailableException.class)
+                .hasMessageContaining("DEADLINE_EXCEEDED");
+    }
+
+    private GrpcSealClient clientWithDeadline(Duration deadline) {
+        return new GrpcSealClient(channel, new SealProperties("unused", 0, Duration.ofSeconds(1), deadline));
+    }
+
     private UnsealedContent unseal() {
         return client.unseal(ID, UNLOCK_AT, new SealedContent("k1", new byte[] {9}, new byte[] {7}, "c"));
     }
@@ -126,10 +141,14 @@ class GrpcSealClientTest {
         private final AtomicReference<UnsealRequest> lastUnsealRequest = new AtomicReference<>();
         private Status sealError;
         private Status unsealError;
+        private boolean silent;
 
         @Override
         public void seal(SealRequest request, StreamObserver<SealResponse> responseObserver) {
             lastSealRequest.set(request);
+            if (silent) {
+                return;
+            }
             if (sealError != null) {
                 responseObserver.onError(sealError.asRuntimeException());
                 return;

@@ -161,6 +161,20 @@ class CapsuleControllerTest {
     }
 
     @Test
+    void returnsServiceUnavailableWhenSealingIsImpossible() throws Exception {
+        given(service.create(any())).willThrow(new SealServiceUnavailableException("indisponible", null));
+
+        mvc.perform(post("/api/capsules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "t", "message": "m", "unlockAt": "2026-11-25T11:00:00Z"}
+                                """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Content-Type", containsString("application/problem+json")))
+                .andExpect(jsonPath("$.title").value("Scellement indisponible"));
+    }
+
+    @Test
     void returnsServerErrorWhenIntegrityIsCompromised() throws Exception {
         given(service.open(ID)).willThrow(new SealIntegrityException("altéré", null));
 
