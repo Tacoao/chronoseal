@@ -69,16 +69,23 @@ Il faut Docker, un JDK 17 et Python 3.12.
 python3 scripts/project.py prerequisites
 ```
 
-Pour lancer les deux services et tester le parcours complet :
+Pour lancer les deux services et rejouer les tests d'intégration :
 
 ```bash
 python3 scripts/project.py compose-up
-python3 scripts/project.py smoke
+python3 scripts/project.py integration
 python3 scripts/project.py compose-down
 ```
 
-Si le port 8080 est déjà pris, ajoutez `CAPSULE_HTTP_PORT=18080` devant les deux
-premières commandes.
+`compose-test` enchaîne tout : démarrage, scénario nominal, arrêt de
+seal-service, scénario dégradé (503 attendu) puis arrêt du graphe.
+
+```bash
+python3 scripts/project.py compose-test
+```
+
+Si le port 8080 est déjà pris, ajoutez `CAPSULE_HTTP_PORT=18080` devant les
+commandes.
 
 Pour rejouer en local les mêmes contrôles que la CI (tests, Checkstyle, Ruff et
 versions épinglées) :
@@ -102,6 +109,7 @@ proto/                  contrat gRPC commun aux deux services
 k8s/base/               manifestes Kustomize et gateway Istio
 k8s/overlays/minikube/  variante locale avec des images construites dans Minikube
 scripts/project.py      commandes locales, les mêmes que dans la CI
+tests/integration/      tests boîte noire de l'API, contre les conteneurs
 docs/                   architecture, déploiement et comptes rendus de TP
 .github/                workflows et Dependabot
 ```
@@ -123,6 +131,7 @@ ensuite dans `main`.
 | Option | front-end | à faire |
 | TP01 DevOps | CI observable et bloquante ([compte rendu](docs/tp/TP01.md)) | fait, tag `checkpoint/01-ci` |
 | TP02 DevOps | preuves des images ([compte rendu](docs/tp/TP02.md)) | fait, tag `checkpoint/02-supply-chain` |
+| TP03 DevOps | communication entre services ([compte rendu](docs/tp/TP03.md)) | fait |
 
 Pour la partie sécurité, une partie du travail est déjà là : conteneurs non-root
 en lecture seule, un ServiceAccount par service, clé hors du dépôt et sondes de
@@ -136,6 +145,7 @@ santé.
 | `CI - seal-service` | Python tests, Python quality, Python Docker image, Python supply chain |
 | `CI - repository security` | Secret detection, Supply-chain policy |
 | `CI - dependency review` | Dependency review (sur les PR) |
+| `CI - inter-service integration` | Inter-service integration (Compose, nominal puis dégradé) |
 
 Les images sont publiées sur GHCR uniquement depuis `main`. Elles sont ensuite
 signées avec Cosign, accompagnées d'un SBOM et d'une attestation de provenance,

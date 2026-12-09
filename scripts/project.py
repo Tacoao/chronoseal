@@ -6,18 +6,15 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.error import URLError
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO_DIR = ROOT / "proto"
@@ -25,6 +22,7 @@ CAPSULE_SERVICE = ROOT / "apps" / "capsule-service"
 SEAL_SERVICE = ROOT / "apps" / "seal-service"
 SEAL_GENERATED = SEAL_SERVICE / "gen"
 WORKFLOWS = ROOT / ".github" / "workflows"
+INTEGRATION_TESTS = ROOT / "tests" / "integration"
 API_URL = f"http://localhost:{os.environ.get('CAPSULE_HTTP_PORT', '8080')}"
 
 ACTION_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -82,8 +80,8 @@ def lint_python() -> None:
     ruff = [sys.executable, "-m", "ruff"]
     run([*ruff, "check", "app", "tests"], cwd=SEAL_SERVICE)
     run([*ruff, "format", "--check", "app", "tests"], cwd=SEAL_SERVICE)
-    run([*ruff, "check", "scripts"])
-    run([*ruff, "format", "--check", "scripts"])
+    run([*ruff, "check", "scripts", "tests"])
+    run([*ruff, "format", "--check", "scripts", "tests"])
 
 
 def lint() -> None:
@@ -152,27 +150,12 @@ def test() -> None:
 
 def compose_up() -> None:
     require_command("docker")
-    run(["docker", "compose", "up", "--build", "--detach"])
+    run(["docker", "compose", "up", "--build", "--detach", "--wait"])
 
 
 def compose_down() -> None:
     require_command("docker")
     run(["docker", "compose", "down"])
-
-
-def http(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
-    data = None if body is None else json.dumps(body).encode()
-    request = Request(
-        f"{API_URL}{path}", data=data, method=method, headers={"Content-Type": "application/json"}
-    )
-    try:
-        with urlopen(request, timeout=5) as response:
-            return response.status, json.load(response)
-    except HTTPError as error:
-        try:
-            return error.code, json.load(error)
-        except ValueError:
-            return error.code, {}
 
 
 def wait_for(url: str, *, timeout_seconds: int = 90) -> None:
@@ -190,33 +173,42 @@ def wait_for(url: str, *, timeout_seconds: int = 90) -> None:
     raise RuntimeError(f"Service indisponible sur {url} : {last_error}")
 
 
-def expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise RuntimeError(message)
-    print(f"OK {message}")
-
-
-def smoke() -> None:
+def run_integration_tests(pattern: str) -> None:
     wait_for(f"{API_URL}/actuator/health/readiness")
-    unlock_at = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=3)
-    status, created = http(
-        "POST",
-        "/api/capsules",
-        {"title": "Smoke test", "message": "Bonjour le futur", "unlockAt": unlock_at.isoformat()},
+    run(
+        [
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "--start-directory",
+            str(INTEGRATION_TESTS),
+            "--pattern",
+            pattern,
+            "--verbose",
+        ]
     )
-    expect(status == 201, f"capsule déposée (HTTP {status})")
-    expect("message" not in created, "le contenu n'apparaît pas dans la réponse")
 
-    status, _ = http("GET", f"/api/capsules/{created['id']}/content")
-    expect(status == 423, f"ouverture refusée avant l'échéance (HTTP {status})")
 
-    time.sleep(max(0.0, (unlock_at - datetime.now(timezone.utc)).total_seconds()) + 1.5)
-    status, opened = http("GET", f"/api/capsules/{created['id']}/content")
-    expect(status == 200, f"capsule ouverte après l'échéance (HTTP {status})")
-    expect(opened.get("message") == "Bonjour le futur", "contenu restitué à l'identique")
+def integration() -> None:
+    run_integration_tests("test_inter_service.py")
 
-    digest = hashlib.sha256(bytes.fromhex(opened["salt"]) + opened["message"].encode()).hexdigest()
-    expect(digest == created["commitment"], "engagement publié au dépôt vérifié")
+
+def degraded() -> None:
+    run_integration_tests("test_degraded.py")
+
+
+def compose_test() -> None:
+    try:
+        compose_up()
+        integration()
+        run(["docker", "compose", "stop", "seal-service"])
+        degraded()
+    except (RuntimeError, subprocess.CalledProcessError):
+        run(["docker", "compose", "logs", "--no-color", "--tail", "50"])
+        raise
+    finally:
+        compose_down()
 
 
 def prerequisites() -> None:
@@ -244,13 +236,15 @@ def prerequisites() -> None:
 
 COMMANDS = {
     "compose-down": compose_down,
+    "compose-test": compose_test,
     "compose-up": compose_up,
+    "degraded": degraded,
+    "integration": integration,
     "lint": lint,
     "lint-java": lint_java,
     "lint-python": lint_python,
     "prerequisites": prerequisites,
     "proto-python": proto_python,
-    "smoke": smoke,
     "supply-chain-policy": supply_chain_policy,
     "test": test,
     "test-java": test_java,
