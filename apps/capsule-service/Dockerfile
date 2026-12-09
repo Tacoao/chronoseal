@@ -1,7 +1,7 @@
 # docker build --build-context proto=../../proto -t capsule-service .
 
 # Le jar ne dépend pas de l'architecture : on le construit en natif, sans émulation.
-FROM --platform=$BUILDPLATFORM gradle:8.14-jdk17@sha256:a9ead09d1462d8c4ae77554f63200a0088c687e2edb628071537bb84ceaf71fe AS builder
+FROM --platform=$BUILDPLATFORM gradle:8.14-jdk17@sha256:ee7ba1050ccf8701b69cb4b4d9f54ea6000a9e18a5107ba36fcf916e8f84e7b1 AS builder
 WORKDIR /workspace/apps/capsule-service
 COPY --from=proto . /workspace/proto
 COPY . .
