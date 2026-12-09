@@ -1,0 +1,254 @@
+:root {
+  --paper: #eef1f4;
+  --sheet: #ffffff;
+  --ink: #1c2b3a;
+  --muted: #5d6b78;
+  --rule: #cfd6dd;
+  --wax: #9e2a2b;
+  --wax-dark: #6f1b1c;
+  --brass: #8a6d1f;
+
+  --letter: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.5 var(--ui);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--letter);
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.masthead {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 3.5rem 1.5rem 2rem;
+}
+
+.masthead h1 {
+  font-size: clamp(2.6rem, 7vw, 4.5rem);
+  letter-spacing: -0.01em;
+}
+
+.masthead p {
+  max-width: 34rem;
+  margin: 0.75rem 0 0;
+  font-family: var(--letter);
+  font-size: 1.2rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.layout {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 4rem;
+  display: grid;
+  grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  gap: 3rem;
+  align-items: start;
+}
+
+h2 {
+  font-size: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.deposit form {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.5rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+label {
+  margin-top: 0.75rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+label:first-of-type {
+  margin-top: 0;
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+textarea {
+  font-family: var(--letter);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+button {
+  justify-self: start;
+  padding: 0.6rem 1.4rem;
+  font: 600 1rem var(--ui);
+  color: #fff;
+  background: var(--wax);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--wax-dark);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.deposit button {
+  margin-top: 1.25rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 0.5rem 0 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.status.error {
+  color: var(--wax);
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.capsules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.capsule {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--sheet);
+  border-left: 4px solid var(--wax);
+  border-radius: 2px 4px 4px 2px;
+}
+
+.capsule.unlocked {
+  border-left-color: var(--brass);
+}
+
+.seal {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 46% 54% 50% 50% / 52% 48% 52% 48%;
+  background: radial-gradient(circle at 35% 30%, #c2413f, var(--wax) 55%, var(--wax-dark));
+  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, 0.12);
+}
+
+.capsule.unlocked .seal {
+  background: radial-gradient(circle at 35% 30%, #c9a94f, var(--brass) 60%, #5c4813);
+}
+
+.capsule.opened .seal {
+  clip-path: polygon(0 0, 46% 0, 58% 40%, 44% 62%, 56% 100%, 0 100%);
+  transform: rotate(-8deg);
+  transition: clip-path 0.5s ease, transform 0.5s ease;
+}
+
+.capsule-meta {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.capsule-countdown {
+  margin: 0.6rem 0 0.8rem;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.1rem;
+}
+
+.capsule .open-button {
+  padding: 0.4rem 1.1rem;
+  font-size: 0.95rem;
+}
+
+.capsule:not(.unlocked) .open-button {
+  display: none;
+}
+
+.capsule-message {
+  margin: 1rem 0 0;
+  padding: 0;
+  font-family: var(--letter);
+  font-size: 1.2rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.capsule-proof {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.capsule-proof.verified {
+  color: var(--brass);
+}
+
+.capsule-proof.mismatch {
+  color: var(--wax);
+}
+
+@media (max-width: 52rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capsule.opened .seal {
+    transition: none;
+  }
+}
