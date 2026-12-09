@@ -9,6 +9,6 @@ resources:
 
 images:
   - name: ghcr.io/tacoao/chronoseal/capsule-service
-    digest: sha256:4b93fdc5171047ab44a7fa89bdf99ed36d29784687538518facbdd66efb7026a
+    digest: sha256:e497ef0c382fe7b39c560ce627fe3301199c579d15d1fc1b2640b251377b1149
   - name: ghcr.io/tacoao/chronoseal/seal-service
-    digest: sha256:123052fc566bb6291e84511d450b55cad5e2ef94fd359fd5314a58419d5b514f
+    digest: sha256:7999af53d75b98e459ff29c62bdedd830fdc883098d13f6a6e5b05e4736157fc
