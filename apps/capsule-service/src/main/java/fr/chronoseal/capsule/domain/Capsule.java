@@ -9,7 +9,6 @@ import org.springframework.data.domain.Persistable;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Index;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
@@ -17,7 +16,7 @@ import jakarta.persistence.Transient;
 
 // Le message n'est jamais stocké en clair, seulement ce que renvoie seal-service.
 @Entity
-@Table(name = "capsules", indexes = @Index(name = "idx_capsules_unlock_at", columnList = "unlock_at"))
+@Table(name = "capsules")
 public class Capsule implements Persistable<UUID> {
 
     // 64 Kio de message + 16 octets de sel + 16 octets de tag GCM

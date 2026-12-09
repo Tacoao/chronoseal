@@ -10,8 +10,13 @@ services:
     environment:
       CHRONOSEAL_SEAL_HOST: seal-service
       CHRONOSEAL_SEAL_PORT: "50051"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/chronoseal
+      SPRING_DATASOURCE_USERNAME: chronoseal
+      SPRING_DATASOURCE_PASSWORD: chronoseal-local
     depends_on:
       seal-service:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     networks:
       - chronoseal
@@ -27,6 +32,25 @@ services:
       SEAL_ALLOW_EPHEMERAL_KEY: "true"
     healthcheck:
       test: ["CMD", "python", "-m", "app.healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - chronoseal
+
+  postgres:
+    image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    environment:
+      POSTGRES_DB: chronoseal
+      POSTGRES_USER: chronoseal
+      # Mot de passe local, comme la clé éphémère. Dans Kubernetes il vient d'un Secret.
+      POSTGRES_PASSWORD: chronoseal-local
+    # Base jetable comme la clé de seal-service : elle survit à un redémarrage de
+    # capsule-service, pas à `docker compose down`. Le volume persistant est dans Kubernetes.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronoseal -d chronoseal"]
       interval: 5s
       timeout: 3s
       retries: 10
