@@ -1,0 +1,76 @@
+# Les ServiceAccount des services n'ont aucun rôle et pas de jeton monté :
+# un pod compromis ne peut rien demander à l'API Kubernetes.
+#
+# Pour les personnes et la CI, deux rôles limités au namespace. Aucun des deux
+# ne lit les Secret, où se trouvent la clé maîtresse et le mot de passe de la base.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chronoseal-viewer
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "events", "serviceaccounts"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.istio.io", "security.istio.io"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chronoseal-deployer
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "events", "serviceaccounts"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  # Le routage oui, les règles de sécurité non : elles restent aux admins du cluster.
+  - apiGroups: ["networking.istio.io"]
+    resources: ["gateways", "virtualservices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["security.istio.io"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chronoseal-deployer
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chronoseal-deployer
+subjects:
+  - kind: ServiceAccount
+    name: chronoseal-deployer
+    namespace: chronoseal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chronoseal-deployer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chronoseal-viewers
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: chronoseal-viewers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chronoseal-viewer

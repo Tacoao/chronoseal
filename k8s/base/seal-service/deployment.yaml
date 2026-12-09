@@ -42,15 +42,19 @@ spec:
                 secretKeyRef:
                   name: seal-master-key
                   key: master-key
+          # Même sonde que Compose. Elle vise 127.0.0.1 depuis le conteneur, donc elle
+          # ne dépend ni du mTLS strict ni des AuthorizationPolicy.
           readinessProbe:
-            grpc:
-              port: 50051
+            exec:
+              command: ["python", "-m", "app.healthcheck"]
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
-            grpc:
-              port: 50051
+            exec:
+              command: ["python", "-m", "app.healthcheck"]
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 50m

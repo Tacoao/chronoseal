@@ -1,0 +1,65 @@
+# Rien n'est autorisé par défaut dans le namespace. Chaque règle suivante ouvre
+# un seul chemin, et l'appelant est reconnu par l'identité mTLS de son ServiceAccount.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: capsule-service-from-gateway
+spec:
+  selector:
+    matchLabels:
+      app: capsule-service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account
+      to:
+        - operation:
+            ports: ["8080"]
+            methods: ["GET", "POST"]
+            notPaths: ["/actuator/*"]
+---
+# Le seul appelant de seal-service, donc le seul à pouvoir demander un déchiffrement.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: seal-service-from-capsule-service
+spec:
+  selector:
+    matchLabels:
+      app: seal-service
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/chronoseal/sa/capsule-service
+      to:
+        - operation:
+            ports: ["50051"]
+            paths: ["/chronoseal.seal.v1.SealService/*"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: postgres-from-capsule-service
+spec:
+  selector:
+    matchLabels:
+      app: postgres
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/chronoseal/sa/capsule-service
+      to:
+        - operation:
+            ports: ["5432"]
