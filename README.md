@@ -25,17 +25,18 @@ amis, un sujet d'examen sous embargo, des offres remises sous pli scellé.
 
 ```mermaid
 flowchart LR
-  C[Client] -->|REST| G[Gateway Istio]
-  G -->|/api/capsules| CS[capsule-service<br/>Java 17 · Spring Boot]
-  CS -->|gRPC| SS[seal-service<br/>Python 3.12]
-  CS --> DB[(H2, puis PostgreSQL)]
+  C[Navigateur ou client REST] -->|HTTPS| G[Gateway Istio]
+  G -->|/api/capsules et front| CS[capsule-service<br/>Java 17 · Spring Boot]
+  CS -->|gRPC, mTLS| SS[seal-service<br/>Python 3.12]
+  CS -->|mTLS| DB[(PostgreSQL 17<br/>volume persistant)]
   K[[Secret Kubernetes<br/>clé maîtresse]] -.-> SS
 ```
 
 | Service | Techno | Port | Rôle |
 |---|---|---:|---|
-| `capsule-service` | Java 17, Spring Boot 3.5, JPA | 8080 (REST) | API publique, validation, stockage du chiffré |
+| `capsule-service` | Java 17, Spring Boot 3.5, JPA, Flyway | 8080 (REST) | API publique, front, validation, stockage du chiffré |
 | `seal-service` | Python 3.12, grpcio, cryptography | 50051 (gRPC) | chiffrement AES-256-GCM et contrôle de la date |
+| `postgres` | PostgreSQL 17 | 5432 | capsules (métadonnées et chiffrés), jamais de message en clair |
 
 La crypto, le modèle de menace et nos choix sont expliqués dans
 [docs/architecture.md](docs/architecture.md).
@@ -48,6 +49,7 @@ La crypto, le modèle de menace et nos choix sont expliqués dans
 | `GET` | `/api/capsules` | les métadonnées de toutes les capsules, sans contenu |
 | `GET` | `/api/capsules/{id}` | les métadonnées d'une capsule |
 | `GET` | `/api/capsules/{id}/content` | 423 avant la date, puis le message et le sel |
+| `GET` | `/` | le front : déposer, suivre le compte à rebours, ouvrir et vérifier l'empreinte |
 
 ```bash
 curl -s -X POST http://localhost:8080/api/capsules \
@@ -56,7 +58,8 @@ curl -s -X POST http://localhost:8080/api/capsules \
 ```
 
 À l'ouverture, `SHA-256(sel || message)` doit redonner l'empreinte reçue au
-dépôt. Les erreurs sont au format `application/problem+json`.
+dépôt. Le front fait ce calcul dans le navigateur. Les erreurs sont au format
+`application/problem+json`.
 
 ## Lancer le projet
 
@@ -116,17 +119,17 @@ ensuite dans `main`.
 | Cloud 10/20 | service REST, image Docker sur GHCR et Docker Hub, Deployment et Service | fait |
 | Cloud 12/20 | gateway Istio | fait |
 | Cloud 14/20 | deuxième service relié en gRPC, Docker Compose | fait |
-| Cloud 16/20 | persistance JPA sur H2 en mémoire | fait |
-| | PostgreSQL dans le cluster et volume persistant | à faire |
-| Cloud 18/20 | RBAC, mTLS strict, images signées vérifiées, HTTPS | à faire |
-| Cloud 20/20 | déploiement dans un cloud | à faire |
-| Option | front-end | à faire |
+| Cloud 16/20 | PostgreSQL en StatefulSet avec volume, migrations Flyway, deux répliques de capsule-service | fait |
+| Cloud 18/20 | mTLS strict, AuthorizationPolicy, RBAC, HTTPS sur la gateway | fait |
+| Cloud 20/20 | images par digest et signature vérifiée (Kyverno), images amd64 et arm64, overlay `cloud` prêt | fait, déploiement dans un cloud à faire avec notre compte |
+| Option | front servi par capsule-service | fait |
 | TP01 DevOps | CI observable et bloquante ([compte rendu](docs/tp/TP01.md)) | fait, tag `checkpoint/01-ci` |
 | TP02 DevOps | preuves des images ([compte rendu](docs/tp/TP02.md)) | fait, tag `checkpoint/02-supply-chain` |
 
-Pour la partie sécurité, une partie du travail est déjà là : conteneurs non-root
-en lecture seule, un ServiceAccount par service, clé hors du dépôt et sondes de
-santé.
+La sécurité du cluster est détaillée dans
+[docs/architecture.md](docs/architecture.md#sécurité-du-cluster), et chaque
+vérification se rejoue avec les commandes de
+[docs/deploiement.md](docs/deploiement.md#vérifier-la-sécurité-du-cluster).
 
 ## CI
 
