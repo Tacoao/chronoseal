@@ -90,7 +90,8 @@ python scripts/project.py verify
 ```
 
 Le déploiement sur Minikube avec Istio est décrit dans
-[docs/deploiement.md](docs/deploiement.md).
+[docs/deploiement.md](docs/deploiement.md). On l'a testé de bout en bout depuis
+un clone propre, gateway et répartition gRPC comprises.
 
 ## Le dépôt
 
@@ -112,7 +113,7 @@ ensuite dans `main`.
 
 | Étape | Contenu | État |
 |---|---|---|
-| Cloud 10/20 | service REST, image Docker, Deployment et Service | fait |
+| Cloud 10/20 | service REST, image Docker sur GHCR et Docker Hub, Deployment et Service | fait |
 | Cloud 12/20 | gateway Istio | fait |
 | Cloud 14/20 | deuxième service relié en gRPC, Docker Compose | fait |
 | Cloud 16/20 | persistance JPA sur H2 en mémoire | fait |

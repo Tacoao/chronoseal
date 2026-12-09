@@ -1,11 +1,17 @@
 # Déploiement local sur Minikube
 
 Il faut Docker, Minikube, kubectl (Kustomize est inclus), `istioctl` et
-`openssl`.
+`openssl`. On a tout rejoué depuis un clone propre le 27 novembre 2026, sur un
+Mac Apple Silicon avec Minikube 1.39, Kubernetes 1.37 et Istio 1.32.
 
 ```bash
-minikube start --cpus=2 --memory=5000 --driver=docker
+minikube start --cpus=2 --memory=3500 --driver=docker
 ```
+
+Par défaut, Docker Desktop donne à peine 4 Go à ses conteneurs, et Minikube
+refuse de démarrer si on lui en demande davantage. 3,5 Go suffisent pour Istio
+et nos trois pods. Si vous avez donné plus de mémoire à Docker Desktop, vous
+pouvez augmenter `--memory`.
 
 ## Installer Istio
 
@@ -19,26 +25,29 @@ kubectl -n istio-system get pods
 Le namespace `chronoseal` a le label `istio-injection: enabled`, donc chaque pod
 reçoit un proxy Envoy. C'est pour ça qu'on voit `2/2` dans la colonne `READY`.
 
-## Construire les images dans Minikube
+## Construire les images
 
-L'overlay `minikube` utilise des images locales taguées `dev`, construites
-directement dans le Docker de Minikube. Le contrat gRPC est passé avec
-`--build-context`.
+L'overlay `minikube` utilise des images locales taguées `dev`. Depuis la
+version 1.39, Minikube tourne avec containerd et non plus Docker, donc
+`minikube docker-env` ne marche plus pour construire. On construit les images
+sur la machine, puis on les charge dans le cluster. Le contrat gRPC est passé
+avec `--build-context`.
 
 ```bash
-eval $(minikube docker-env)
 docker build --build-context proto=proto -t chronoseal/capsule-service:dev apps/capsule-service
 docker build --build-context proto=proto -t chronoseal/seal-service:dev apps/seal-service
-eval $(minikube docker-env --unset)
+minikube image load chronoseal/capsule-service:dev
+minikube image load chronoseal/seal-service:dev
 ```
 
 ## Créer la clé maîtresse
 
 Sans clé, seal-service ne démarre pas. On la met dans un Secret créé à la main,
-jamais dans le dépôt.
+jamais dans le dépôt. Le namespace est créé à partir du dépôt, pour qu'il ait
+tout de suite le label d'Istio.
 
 ```bash
-kubectl create namespace chronoseal
+kubectl apply -f k8s/base/namespace.yaml
 kubectl -n chronoseal create secret generic seal-master-key \
   --from-literal=key-id=k1 \
   --from-literal=master-key="$(openssl rand -base64 32)"
@@ -60,7 +69,10 @@ kubectl -n chronoseal get deployments,pods,services
 | `seal-service` | 2 (sans état) | interne, gRPC 50051 |
 
 La base `k8s/base` pointe vers les images publiées par la CI sur GHCR. Elle
-s'applique avec `kubectl apply -k k8s/base`.
+s'applique avec `kubectl apply -k k8s/base`, mais ces images sont construites
+pour `linux/amd64` seulement. Sur un Mac Apple Silicon, les pods restent en
+`ImagePullBackOff` avec `no match for platform in manifest`. Sur nos machines,
+il faut donc passer par l'overlay `minikube`.
 
 ## Passer par la gateway
 
@@ -82,6 +94,11 @@ curl -s http://localhost:31380/api/capsules
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:31380/actuator/health   # 404
 ```
 
+Pendant notre test, le dépôt a répondu 201 avec l'empreinte, la liste 200 et
+Actuator 404. Une capsule datée de quinze secondes plus tard a répondu 423 sur
+`/content`, puis 200 avec le message et le sel une fois l'heure passée, et
+`SHA-256(sel || message)` redonnait bien l'empreinte du dépôt.
+
 ## Voir la répartition des appels gRPC
 
 gRPC garde une connexion HTTP/2 ouverte. Sans service mesh, le Service
@@ -93,6 +110,8 @@ dans les logs des deux répliques.
 kubectl -n chronoseal logs -l app=seal-service -c seal-service --prefix | grep scellée
 ```
 
+Sur huit capsules déposées, chaque réplique en a scellé quatre.
+
 ## Tester un service sans la gateway
 
 ```bash
@@ -100,16 +119,26 @@ kubectl -n chronoseal port-forward service/capsule-service 8080:8080
 curl -s http://localhost:8080/actuator/health
 ```
 
+Si le port 8080 est déjà pris sur votre machine, prenez-en un autre à gauche,
+par exemple `18080:8080`.
+
 ## Publier sur Docker Hub
 
-La CI publie sur GHCR. Pour Docker Hub, on le fait à la main, en remplaçant
-`<compte>` par le compte Docker Hub :
+La CI publie sur GHCR. Les deux images sont aussi sur Docker Hub, sous
+`isolant/chronoseal-capsule-service` et `isolant/chronoseal-seal-service`, avec
+les tags `0.1.0` et `latest`. On ne les a pas reconstruites, on a copié les
+images de GHCR par leur digest. Le contenu est donc exactement celui que la CI a
+testé et signé.
 
 ```bash
 docker login
-docker build --build-context proto=proto -t <compte>/chronoseal-capsule-service:0.1.0 apps/capsule-service
-docker push <compte>/chronoseal-capsule-service:0.1.0
+docker buildx imagetools create \
+  -t docker.io/<compte>/chronoseal-seal-service:0.1.0 \
+  ghcr.io/tacoao/chronoseal/seal-service@sha256:<digest>
 ```
+
+La signature Cosign et les attestations restent sur GHCR, elles ne suivent pas
+la copie.
 
 ## Nettoyer
 
