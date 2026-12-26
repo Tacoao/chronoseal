@@ -3,18 +3,19 @@
 Il faut Docker, Minikube, kubectl (Kustomize est inclus), `istioctl` et
 `openssl`. On a tout rejoué depuis un clone propre le 27 novembre 2026, sur un
 Mac Apple Silicon avec Minikube 1.39, Kubernetes 1.37 et Istio 1.32.
-PostgreSQL, la sécurité du cluster et le front ont été ajoutés ensuite : ces
-parties restent à rejouer sur Minikube.
+PostgreSQL, la sécurité du cluster, le front et les images signées ont été
+testés sur la même configuration les 26 et 27 décembre 2026, avec Kyverno 1.20.
 
 ```bash
 minikube start --cpus=2 --memory=3500 --driver=docker
 ```
 
 Par défaut, Docker Desktop donne à peine 4 Go à ses conteneurs, et Minikube
-refuse de démarrer si on lui en demande davantage. 3,5 Go suffisaient pour Istio
-et nos trois pods. Avec PostgreSQL et deux répliques de capsule-service, c'est
-plus juste : si un pod reste en `Pending`, donnez plus de mémoire à Docker
-Desktop et à Minikube, ou gardez une seule réplique de capsule-service :
+refuse de démarrer si on lui en demande davantage. 3,5 Go suffisent pour Istio,
+Kyverno et nos cinq pods, prêts en 40 secondes environ. Si la machine fait autre
+chose en même temps, les sondes peuvent expirer et relancer des pods. Dans ce
+cas, ou si un pod reste en `Pending`, donnez plus de mémoire à Docker Desktop et
+à Minikube, ou gardez une seule réplique de capsule-service :
 
 ```bash
 kubectl -n chronoseal scale deployment/capsule-service --replicas=1
@@ -233,7 +234,7 @@ Pour refuser en plus toute image qui n'a pas été signée par notre CI, on
 installe Kyverno puis notre politique :
 
 ```bash
-kubectl create -f https://github.com/kyverno/kyverno/releases/latest/download/install.yaml
+kubectl create -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml
 kubectl -n kyverno wait --for=condition=Available deployment --all --timeout=180s
 kubectl apply -f k8s/policies/verify-images.yaml
 ```
@@ -242,6 +243,21 @@ La politique vérifie avec Cosign, au moment de créer le pod, que l'image vient
 de `ghcr.io/tacoao/chronoseal/` et qu'elle porte une signature émise par un
 workflow de `Tacoao/chronoseal` sur `main`. Sinon le pod est refusé. Elle ne
 concerne pas les images locales `chronoseal/*:dev` de l'overlay `minikube`.
+
+On fixe la version de Kyverno, parce que la 1.20 n'accepte plus les anciennes
+`ClusterPolicy`. Notre politique est une `ImageValidatingPolicy`, le format qui
+les remplace.
+
+Pour voir un refus, il suffit de viser le manifeste arm64 seul. La CI signe
+l'index qui regroupe les deux architectures, pas chaque manifeste :
+
+```bash
+IMAGE=ghcr.io/tacoao/chronoseal/capsule-service
+kubectl -n chronoseal run essai --dry-run=server \
+  --image=$IMAGE@sha256:f98c47f6bf418f11a19f398f706ce7db84b169b06c076572eff196ce2c23e05d
+```
+
+La réponse doit contenir `Image non signée par la CI de Chronoseal sur main`.
 
 ## Déployer dans un cloud
 
@@ -310,13 +326,32 @@ la copie.
 
 ## Nettoyer
 
+Pour s'arrêter en gardant les capsules, `minikube stop` suffit. Pour tout
+supprimer :
+
 ```bash
 kubectl delete -k k8s/overlays/minikube
-kubectl -n chronoseal delete pvc data-postgres-0
+kubectl wait --for=delete pv --all --timeout=60s
 kubectl -n istio-system delete secret chronoseal-tls
 minikube stop
 ```
 
-Le volume de PostgreSQL n'est pas supprimé avec le StatefulSet, d'où la
-deuxième commande. Sans elle, les capsules sont toujours là au prochain
-déploiement.
+La première commande supprime le namespace, donc aussi le volume de PostgreSQL
+et les secrets. Les capsules sont perdues, et la clé maîtresse avec elles si
+elle n'a pas été sauvegardée.
+
+La deuxième attend que le volume soit vraiment effacé. Si Minikube s'arrête
+avant, PostgreSQL retrouve les anciennes données au déploiement suivant et
+refuse le nouveau mot de passe (`password authentication failed`).
+
+Si Kyverno a été installé :
+
+```bash
+kubectl delete -f k8s/policies/verify-images.yaml
+kubectl delete -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml
+kubectl delete validatingwebhookconfigurations,mutatingwebhookconfigurations \
+  -l webhook.kyverno.io/managed-by=kyverno
+```
+
+La dernière commande enlève les webhooks que Kyverno laisse derrière lui. Sans
+elle, ils peuvent bloquer la création de nouveaux pods.
