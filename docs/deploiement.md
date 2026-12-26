@@ -233,7 +233,7 @@ Pour refuser en plus toute image qui n'a pas été signée par notre CI, on
 installe Kyverno puis notre politique :
 
 ```bash
-kubectl create -f https://github.com/kyverno/kyverno/releases/latest/download/install.yaml
+kubectl create -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml
 kubectl -n kyverno wait --for=condition=Available deployment --all --timeout=180s
 kubectl apply -f k8s/policies/verify-images.yaml
 ```
@@ -242,6 +242,21 @@ La politique vérifie avec Cosign, au moment de créer le pod, que l'image vient
 de `ghcr.io/tacoao/chronoseal/` et qu'elle porte une signature émise par un
 workflow de `Tacoao/chronoseal` sur `main`. Sinon le pod est refusé. Elle ne
 concerne pas les images locales `chronoseal/*:dev` de l'overlay `minikube`.
+
+On fixe la version de Kyverno, parce que la 1.20 n'accepte plus les anciennes
+`ClusterPolicy`. Notre politique est une `ImageValidatingPolicy`, le format qui
+les remplace.
+
+Pour voir un refus, il suffit de viser le manifeste arm64 seul. La CI signe
+l'index qui regroupe les deux architectures, pas chaque manifeste :
+
+```bash
+IMAGE=ghcr.io/tacoao/chronoseal/capsule-service
+kubectl -n chronoseal run essai --dry-run=server \
+  --image=$IMAGE@sha256:f98c47f6bf418f11a19f398f706ce7db84b169b06c076572eff196ce2c23e05d
+```
+
+La réponse doit contenir `Image non signée par la CI de Chronoseal sur main`.
 
 ## Déployer dans un cloud
 
